@@ -8,7 +8,7 @@ class Duel extends Phaser.Scene{
  this.setup();this.hall();$('start').disabled=false;$('start').onclick=()=>this.begin();
  $('hall').onclick=async()=>{try{await retryPending();await farmRequest();this.hall()}catch(e){$('state').textContent=e.message}};$('speed').onclick=()=>{this.factor=3-this.factor;this.tweens.timeScale=this.factor;$('speed').textContent=this.factor+'倍速'};
  $('mode').onclick=()=>{this.auto=!this.auto;$('mode').textContent=this.auto?'自動':'手動';if(this.auto)this.choose?.(null)};
- $('skip').onclick=()=>{this.fast=true;this.tweens.timeScale=12;this.choose?.(null)};
+ $('skip').onclick=()=>{this.fast=true;RoyalSound.stop();this.tweens.timeScale=12;this.choose?.(null)};
  }
  setup(){
  for(const u of this.units){this.tweens.killTweensOf(u.pic);u.root.destroy()}
@@ -46,7 +46,6 @@ class Duel extends Phaser.Scene{
  }
  draw(u){let g=u.bars;g.clear();let y=-u.height-21;g.fillStyle(0x26151e).fillRoundedRect(-47,y,94,16,4);g.fillStyle(u.side?0xef5b64:0x62df90).fillRect(-44,y+3,88*u.hp/u.max,6);g.fillStyle(0xf5bd51).fillRect(-44,y+11,88*u.rage/100,3)}
  move(obj,props,ms){return new Promise(resolve=>this.tweens.add({targets:obj,...props,duration:ms,ease:'Sine.InOut',onComplete:resolve}))}
- tone(heal,ult){if(!this.audio)return;let a=this.audio,o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);o.type=heal?'sine':'triangle';o.frequency.setValueAtTime(heal?540:ult?270:170,a.currentTime);o.frequency.exponentialRampToValueAtTime(heal?900:68,a.currentTime+.16);g.gain.setValueAtTime(.05,a.currentTime);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+.2);o.start();o.stop(a.currentTime+.21)}
  burst(t,color,heal,ult){let x=t.x,y=t.y-70,count=ult?25:12;
  for(let j=0;j<count;j++){let a=j/count*Math.PI*2,r=ult?110:64;let petal=this.add.ellipse(x,y,heal?10:5,ult?24:15,color,.95).setRotation(a).setDepth(1000);this.move(petal,{x:x+Math.cos(a)*r,y:y+Math.sin(a)*r,alpha:0,rotation:a+1},400).then(()=>petal.destroy())}
  const ring=this.add.ellipse(x,y,36,heal?14:32).setStrokeStyle(4,color).setDepth(999);this.move(ring,{scale:3.5,alpha:0},380).then(()=>ring.destroy())}
@@ -73,13 +72,14 @@ class Duel extends Phaser.Scene{
  let amount=Math.max(1,Math.round((u.stats[1]*mult-(heal||pure?0:target.stats[2]*(target.armor?.18:.42)))*(crit?1.6:1)*(blocked?.6:1)));
  if(!heal&&!pure&&target.armor)target.armor--;
  const old=target.hp;target.hp=Phaser.Math.Clamp(target.hp+(heal?amount:-amount),0,target.max);this.draw(target);
- if(!this.fast){this.burst(target,heal?0x88ffb2:u.color,heal,this.special);this.tone(heal,this.special);
+ if(!this.fast){this.burst(target,heal?0x88ffb2:u.color,heal,this.special);RoyalSound.hit(heal,crit,blocked);
  const num=this.add.text(target.x,target.y-90,(blocked?'護衛 ':crit?'暴擊 ':'')+(heal?'+':'−')+Math.abs(target.hp-old),{fontFamily:'sans-serif',fontStyle:'bold',fontSize:crit?'48px':'36px',color:heal?'#78ff98':'#ff5252',stroke:'#34141e',strokeThickness:5}).setDepth(2000).setOrigin(.5);
  await this.move(num,{y:num.y-65,alpha:0},380);num.destroy()}
  if(!target.hp)target.root.setVisible(false)
  }
  async cast(u,t){
  if(this.fast)return;
+ if(this.special)RoyalSound.cast(u.id);
  const size=this.special?32+u.id*6:18;
  if(this.special){const name=this.add.text(600,150,u.ultimate,{fontFamily:'serif',fontSize:(30+u.id*2)+'px',color:'#fff1bc',stroke:'#361c39',strokeThickness:6}).setDepth(1500).setOrigin(.5);
  this.move(name,{y:118,alpha:0},950).then(()=>name.destroy());
@@ -110,13 +110,13 @@ class Duel extends Phaser.Scene{
  if(!this.fast)await this.move(u.root,{x:u.x,y:u.y},150);else u.root.setPosition(u.x,u.y)
  }
  async begin(){if(this.playing)return;this.playing=true;this.fast=false;this.tweens.timeScale=this.factor;this.setup();this.round=0;$('menu').hidden=true;$('start').disabled=true;$('hall').disabled=true;$('skip').disabled=false;
- try{this.audio??=new AudioContext();this.audio.resume().catch(()=>{})}catch{}
+ RoyalSound.start();
  const alive=side=>this.units.some(u=>u.side===side&&u.hp);
  while(alive(0)&&alive(1)&&this.round<80){this.round++;for(const u of this.units.slice().sort((a,b)=>b.stats[5]-a.stats[5]))if(u.hp&&this.enemies(u).length)await this.act(u)}
  let message=alive(1)?alive(0)?'平局':'惜敗':'勝利';
  if(!alive(1)&&!this.demo){const qty=[1,2,3,4,5][[3,7,12,16,20].findIndex(n=>this.stage<=n)];
  try{await transact({type:'win',stage:this.stage});message+=' · 農場背包六種各 +'+qty}catch(e){message+=' · '+e.message}}
- $('state').textContent=message+' · '+this.round+' 回合';this.playing=false;$('start').disabled=false;$('hall').disabled=false;$('skip').disabled=true;$('start').textContent='再戰'
+ $('state').textContent=message+' · '+this.round+' 回合';RoyalSound.end(!alive(1));this.playing=false;$('start').disabled=false;$('hall').disabled=false;$('skip').disabled=true;$('start').textContent='再戰'
  }
 }
 new Phaser.Game({type:Phaser.AUTO,parent:'stage',width:1200,height:675,backgroundColor:'#281819',scene:Duel,scale:{mode:Phaser.Scale.NONE},render:{antialias:true}});
